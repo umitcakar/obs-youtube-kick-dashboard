@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OBS YouTube & Kick Dashboard</title>
+  <style>
+    :root {
+      --stroke: rgba(255, 255, 255, 0.11);
+      --text: #f5f7fb;
+      --muted: #aab3c5;
+      --accent: #ff3d67;
+      --accent-2: #6aa8ff;
+      --good: #59d38a;
+      --warn: #f0bf4c;
+      --danger: #ff6a6a;
+      --kick: #53fc18;
+      --shadow: 0 16px 40px rgba(0,0,0,.34);
+      --radius: 18px;
+      --chat-min-height: 260px; /* Sohbet alanı yüksekliği */
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: #0b0d12;
+      color: var(--text);
+      font-family: Inter, "Segoe UI", Arial, sans-serif;
+      overflow: auto;
+    }
+    body.transparent { background: transparent; }
+    body { padding: 14px; }
+
+    .app {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 14px;
+      width: 100%;
+      align-items: start;
+      padding-top: 44px;
+    }
+    .app.single { grid-template-columns: 1fr; }
+
+    .column { display: grid; gap: 12px; min-width: 0; }
+    .column.hidden { display: none; }
+
+    .panel {
+      min-width: 0;
+      background: linear-gradient(180deg, rgba(28,33,47,.95), rgba(16,19,28,.88));
+      border: 1px solid var(--stroke);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px 16px;
+      border-bottom: 1px solid rgba(255,255,255,.08);
+      background: linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,.01));
+    }
+    .title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
+
+    .dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--danger); box-shadow: 0 0 12px var(--danger);
+      flex: 0 0 auto;
+    }
+    .dot.live { background: var(--good); box-shadow: 0 0 12px var(--good); }
+    .dot.waiting { background: var(--warn); box-shadow: 0 0 12px var(--warn); }
+
+    .title { font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .meta { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .updated { color: var(--muted); font-size: 11px; white-space: nowrap; }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      padding: 12px;
+    }
+    .stat {
+      background: rgba(255,255,255,.04);
+      border: 1px solid rgba(255,255,255,.06);
+      border-radius: 16px;
+      padding: 12px;
+      min-width: 0;
+    }
+    .stat-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .stat-value {
+      font-size: clamp(20px, 2.1vw, 34px);
+      font-weight: 800;
+      line-height: 1.1;
+      white-space: nowrap;
+      overflow: hidden;
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-value.small-text { font-size: 16px; }
+    .stat-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+    .status-msg {
+      margin: 0 12px 12px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      font-size: 13px;
+      line-height: 1.4;
+      display: none;
+    }
+    .status-msg.show { display: block; }
+    .status-msg.error { color: #ffb7b7; border: 1px solid rgba(255,106,106,.25); background: rgba(255,106,106,.08); }
+    .status-msg.info { color: #dbe7ff; border: 1px solid rgba(106,168,255,.25); background: rgba(106,168,255,.08); }
+
+    .chat-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px;
+      border-bottom: 1px solid rgba(255,255,255,.08);
+      background: rgba(255,255,255,.02);
+    }
+    .chat-title { font-size: 14px; font-weight: 700; }
+    .chat-body {
+      display: grid; gap: 10px; align-content: center;
+      min-height: var(--chat-min-height);
+      padding: 14px;
+    }
+    .chat-open {
+      width: 100%; min-height: 120px;
+      font-size: 18px; font-weight: 800;
+      background: #111318; color: white;
+      border: 1px dashed rgba(255,255,255,.15); border-radius: 14px;
+      cursor: pointer;
+    }
+    .chat-open:hover { border-color: rgba(255,255,255,.35); }
+    .chat-url { display: flex; gap: 8px; }
+    .chat-url input { font-size: 12px; padding: 8px 10px; }
+    .hint { color: var(--muted); font-size: 12px; line-height: 1.45; }
+
+    .settings-toggle {
+      position: fixed; right: 14px; top: 10px; z-index: 20;
+      border: 0; color: white; border-radius: 999px;
+      background: linear-gradient(135deg, rgba(255,61,103,.92), rgba(106,168,255,.92));
+      box-shadow: var(--shadow);
+      padding: 9px 14px; font-weight: 800; cursor: pointer;
+    }
+
+    .settings {
+      position: fixed; inset: 0; z-index: 30;
+      background: rgba(4, 6, 10, .7);
+      display: none; align-items: center; justify-content: center;
+      padding: 20px;
+    }
+    .settings.open { display: flex; }
+    .settings-card {
+      width: min(760px, 100%);
+      max-height: 92vh; overflow: auto;
+      border-radius: 22px;
+      background: linear-gradient(180deg, rgba(16,19,28,.98), rgba(24,29,40,.98));
+      border: 1px solid rgba(255,255,255,.12);
+      box-shadow: 0 30px 60px rgba(0,0,0,.45);
+      padding: 18px;
+    }
+    .settings h2 { margin: 0 0 6px; font-size: 22px; }
+    .settings h3 { margin: 18px 0 0; font-size: 15px; color: var(--accent-2); }
+    .settings p { margin: 0; color: var(--muted); line-height: 1.45; font-size: 13px; }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+    .field { display: grid; gap: 6px; align-content: start; }
+    .field.full { grid-column: 1 / -1; }
+    .field.inline { display: flex; align-items: center; gap: 8px; }
+    .field.inline input { width: auto; }
+    @media (max-width: 560px) { .form-grid { grid-template-columns: 1fr; } }
+
+    label { font-size: 13px; color: #dfe7f5; font-weight: 700; }
+    input, select {
+      width: 100%;
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 12px;
+      background: rgba(255,255,255,.04);
+      color: white;
+      padding: 11px 13px;
+      outline: none;
+      font-size: 14px;
+    }
+    input:focus { border-color: rgba(106,168,255,.6); }
+    .row { display: flex; gap: 8px; }
+
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+    .btn { border: 0; border-radius: 12px; padding: 11px 16px; cursor: pointer; font-weight: 800; white-space: nowrap; }
+    .btn.primary { color: white; background: linear-gradient(135deg, rgba(255,61,103,.96), rgba(106,168,255,.96)); }
+    .btn.secondary { color: white; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.1); }
+    .btn.danger { color: #ffb7b7; background: rgba(255,106,106,.1); border: 1px solid rgba(255,106,106,.25); margin-left: auto; }
+    .btn.sm { padding: 8px 12px; font-size: 12px; }
+  </style>
+</head>
+<body>
+
+<button class="settings-toggle" id="settingsToggle">⚙ Ayarlar</button>
+
+<div class="settings" id="settingsModal">
+  <div class="settings-card">
+    <h2>Yayın Ayarları</h2>
+    <p>Bilgiler yalnızca bu tarayıcıda / OBS dock'unda (localStorage) saklanır, hiçbir sunucuya gönderilmez.</p>
+
+    <h3>YouTube</h3>
+    <div class="form-grid">
+      <div class="field full">
+        <label for="apiKey">YouTube Data API v3 Anahtarı</label>
+        <input id="apiKey" type="password" autocomplete="off" placeholder="AIza...">
+        <span class="hint">Google Cloud Console → API ve Hizmetler → Kimlik Bilgileri. Ayrıntılar README'de.</span>
+      </div>
+      <div class="field">
+        <label for="videoId">Canlı Yayın Video ID veya Linki</label>
+        <input id="videoId" placeholder="https://youtube.com/live/... veya ID">
+      </div>
+      <div class="field">
+        <label for="channelId">Kanal ID (isteğe bağlı)</label>
+        <div class="row">
+          <input id="channelId" placeholder="UC...">
+          <button class="btn secondary sm" id="findLiveBtn" type="button">Canlıyı Bul</button>
+        </div>
+        <span class="hint">Kanalın şu anki canlı yayınını bulup Video ID'ye yazar (100 kota birimi harcar).</span>
+      </div>
+      <div class="field">
+        <label for="ytInterval">Yenileme aralığı (saniye)</label>
+        <input id="ytInterval" type="number" min="5" step="1">
+      </div>
+      <div class="field inline">
+        <input id="showYouTube" type="checkbox">
+        <label for="showYouTube">YouTube panelini göster</label>
+      </div>
+    </div>
+
+    <h3>Kick</h3>
+    <div class="form-grid">
+      <div class="field">
+        <label for="kickUsername">Kick Kullanıcı Adı</label>
+        <input id="kickUsername" placeholder="kanal-adi">
+      </div>
+      <div class="field">
+        <label for="kickInterval">Yenileme aralığı (saniye)</label>
+        <input id="kickInterval" type="number" min="5" step="1">
+      </div>
+      <div class="field inline">
+        <input id="showKick" type="checkbox">
+        <label for="showKick">Kick panelini göster</label>
+      </div>
+    </div>
+
+    <h3>Görünüm</h3>
+    <div class="form-grid">
+      <div class="field inline">
+        <input id="transparentBg" type="checkbox">
+        <label for="transparentBg">Şeffaf arka plan</label>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn primary" id="saveBtn" type="button">Kaydet</button>
+      <button class="btn secondary" id="closeBtn" type="button">Kapat</button>
+      <button class="btn danger" id="resetBtn" type="button">Ayarları Sıfırla</button>
+    </div>
+  </div>
+</div>
+
+<div class="app" id="app">
+
+  <!-- YOUTUBE -->
+  <section class="column" id="ytColumn">
+    <div class="panel">
+      <div class="header">
+        <div class="title-wrap">
+          <div class="dot" id="ytDot"></div>
+          <div style="min-width:0">
+            <div class="title">YouTube</div>
+            <div class="meta" id="ytMeta">Ayarlanmadı</div>
+          </div>
+        </div>
+        <div class="updated" id="ytUpdated"></div>
+      </div>
+      <div class="stats-grid">
+        <div class="stat">
+          <div class="stat-label">İzleyici</div>
+          <div class="stat-value" id="ytViewers">-</div>
+          <div class="stat-sub">Anlık</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Beğeni</div>
+          <div class="stat-value" id="ytLikes">-</div>
+          <div class="stat-sub">Toplam</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Görüntülenme</div>
+          <div class="stat-value" id="ytViews">-</div>
+          <div class="stat-sub">Toplam</div>
+        </div>
+      </div>
+      <div class="status-msg" id="ytStatus"></div>
+    </div>
+
+    <div class="panel">
+      <div class="chat-toolbar"><div class="chat-title">YouTube Sohbet</div></div>
+      <div class="chat-body">
+        <button class="chat-open" id="ytChatBtn" type="button">YouTube Chat Aç</button>
+        <div class="chat-url">
+          <input id="ytChatUrl" readonly placeholder="Video ID girilince oluşur">
+          <button class="btn secondary sm" data-copy="ytChatUrl" type="button">Kopyala</button>
+        </div>
+        <div class="hint">İpucu: Bu linki OBS → Docks → Custom Browser Docks'a ekleyerek sohbeti ayrı bir dock olarak sabitleyebilirsin.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- KICK -->
+  <section class="column" id="kickColumn">
+    <div class="panel">
+      <div class="header">
+        <div class="title-wrap">
+          <div class="dot" id="kickDot"></div>
+          <div style="min-width:0">
+            <div class="title">Kick</div>
+            <div class="meta" id="kickMeta">Ayarlanmadı</div>
+          </div>
+        </div>
+        <div class="updated" id="kickUpdated"></div>
+      </div>
+      <div class="stats-grid">
+        <div class="stat">
+          <div class="stat-label">İzleyici</div>
+          <div class="stat-value" id="kickViewers">-</div>
+          <div class="stat-sub">Anlık</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Takipçi</div>
+          <div class="stat-value" id="kickFollowers">-</div>
+          <div class="stat-sub">Toplam</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Durum</div>
+          <div class="stat-value small-text" id="kickState">-</div>
+          <div class="stat-sub">Yayın</div>
+        </div>
+      </div>
+      <div class="status-msg" id="kickStatus"></div>
+    </div>
+
+    <div class="panel">
+      <div class="chat-toolbar"><div class="chat-title">Kick Sohbet</div></div>
+      <div class="chat-body">
+        <button class="chat-open" id="kickChatBtn" type="button">Kick Chat Aç</button>
+        <div class="chat-url">
+          <input id="kickChatUrl" readonly placeholder="Kullanıcı adı girilince oluşur">
+          <button class="btn secondary sm" data-copy="kickChatUrl" type="button">Kopyala</button>
+        </div>
+        <div class="hint">İpucu: Bu linki OBS → Docks → Custom Browser Docks'a ekleyerek sohbeti ayrı bir dock olarak sabitleyebilirsin.</div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+const STORAGE_KEY = "obs_yt_kick_dashboard_v1";
+
+const DEFAULTS = {
+  apiKey: "",
+  videoId: "",
+  channelId: "",
+  kickUsername: "",
+  ytInterval: 15,
+  kickInterval: 15,
+  showYouTube: true,
+  showKick: true,
+  transparentBg: false
+};
+
+let config = { ...DEFAULTS };
+const $ = (id) => document.getElementById(id);
+const fmt = (n) => new Intl.NumberFormat("tr-TR").format(Number(n) || 0);
+
+/* ---------- Ayarlar ---------- */
+
+function readStorage() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); }
+  catch { return {}; }
+}
+
+function writeStorage(obj) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(obj)); } catch {}
+}
+
+// URL parametreleri (API anahtarı hariç) ayarları ezebilir:
+// dashboard.html?video=XXXX&kick=kanal&yt=0&transparent=1
+function applyUrlParams() {
+  const p = new URLSearchParams(location.search);
+  if (p.has("video")) config.videoId = parseVideoId(p.get("video"));
+  if (p.has("channel")) config.channelId = p.get("channel").trim();
+  if (p.has("kick")) config.kickUsername = p.get("kick").trim();
+  if (p.has("yt")) config.showYouTube = p.get("yt") !== "0";
+  if (p.has("kickpanel")) config.showKick = p.get("kickpanel") !== "0";
+  if (p.has("transparent")) config.transparentBg = p.get("transparent") === "1";
+}
+
+function loadConfig() {
+  config = { ...DEFAULTS, ...readStorage() };
+  applyUrlParams();
+  fillForm();
+  applyLayout();
+}
+
+function fillForm() {
+  $("apiKey").value = config.apiKey;
+  $("videoId").value = config.videoId;
+  $("channelId").value = config.channelId;
+  $("kickUsername").value = config.kickUsername;
+  $("ytInterval").value = config.ytInterval;
+  $("kickInterval").value = config.kickInterval;
+  $("showYouTube").checked = config.showYouTube;
+  $("showKick").checked = config.showKick;
+  $("transparentBg").checked = config.transparentBg;
+}
+
+function clampInterval(v, fallback) {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) && n >= 5 ? n : fallback;
+}
+
+function saveConfig() {
+  config.apiKey = $("apiKey").value.trim();
+  config.videoId = parseVideoId($("videoId").value);
+  config.channelId = $("channelId").value.trim();
+  config.kickUsername = parseKickUsername($("kickUsername").value);
+  config.ytInterval = clampInterval($("ytInterval").value, DEFAULTS.ytInterval);
+  config.kickInterval = clampInterval($("kickInterval").value, DEFAULTS.kickInterval);
+  config.showYouTube = $("showYouTube").checked;
+  config.showKick = $("showKick").checked;
+  config.transparentBg = $("transparentBg").checked;
+  writeStorage(config);
+  fillForm();
+  applyLayout();
+  toggleSettings(false);
+  startStats();
+}
+
+function resetConfig() {
+  if (!confirm("Tüm ayarlar (API anahtarı dahil) silinsin mi?")) return;
+  try { localStorage.removeItem(STORAGE_KEY); } catch {}
+  config = { ...DEFAULTS };
+  fillForm();
+  applyLayout();
+  resetYouTubeView();
+  resetKickView();
+  startStats();
+}
+
+function toggleSettings(open) {
+  $("settingsModal").classList.toggle("open", open);
+}
+
+function applyLayout() {
+  $("ytColumn").classList.toggle("hidden", !config.showYouTube);
+  $("kickColumn").classList.toggle("hidden", !config.showKick);
+  $("app").classList.toggle("single", config.showYouTube !== config.showKick);
+  document.body.classList.toggle("transparent", config.transparentBg);
+  $("ytChatUrl").value = config.videoId ? youtubeChatUrl() : "";
+  $("kickChatUrl").value = config.kickUsername ? kickChatUrl() : "";
+  $("ytMeta").textContent = config.videoId ? "Video: " + config.videoId : "Ayarlanmadı";
+  $("kickMeta").textContent = config.kickUsername ? "kick.com/" + config.kickUsername : "Ayarlanmadı";
+}
+
+/* ---------- Yardımcılar ---------- */
+
+// Link veya ID kabul eder: youtube.com/watch?v=, youtu.be/, youtube.com/live/, /shorts/
+function parseVideoId(input) {
+  const s = (input || "").trim();
+  if (!s) return "";
+  const m = s.match(/(?:v=|youtu\.be\/|\/live\/|\/shorts\/|\/embed\/)([A-Za-z0-9_-]{11})/);
+  if (m) return m[1];
+  return s;
+}
+
+// "https://kick.com/kanal" veya "kanal" kabul eder
+function parseKickUsername(input) {
+  const s = (input || "").trim();
+  const m = s.match(/kick\.com\/(?:popout\/)?([A-Za-z0-9_-]+)/i);
+  return (m ? m[1] : s).replace(/^@/, "");
+}
+
+function youtubeChatUrl() {
+  return "https://www.youtube.com/live_chat?is_popout=1&v=" + encodeURIComponent(config.videoId);
+}
+
+function kickChatUrl() {
+  return "https://kick.com/popout/" + encodeURIComponent(config.kickUsername) + "/chat";
+}
+
+function setStatus(id, text, type = "error") {
+  const el = $(id);
+  el.textContent = text || "";
+  el.className = "status-msg" + (text ? " show " + type : "");
+}
+
+function stamp(id) {
+  $(id).textContent = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function setDot(id, state) {
+  const el = $(id);
+  el.classList.remove("live", "waiting");
+  if (state) el.classList.add(state);
+}
+
+/* ---------- Sohbet ---------- */
+
+function openYouTubeChat() {
+  if (!config.videoId) { toggleSettings(true); $("videoId").focus(); return; }
+  window.open(youtubeChatUrl(), "youtubeChat", "width=420,height=900,resizable=yes");
+}
+
+function openKickChat() {
+  if (!config.kickUsername) { toggleSettings(true); $("kickUsername").focus(); return; }
+  window.open(kickChatUrl(), "kickChat", "width=420,height=900,resizable=yes");
+}
+
+async function copyField(id) {
+  const el = $(id);
+  if (!el.value) return;
+  try { await navigator.clipboard.writeText(el.value); }
+  catch { el.select(); document.execCommand("copy"); }
+}
+
+/* ---------- YouTube ---------- */
+
+function resetYouTubeView() {
+  ["ytViewers", "ytLikes", "ytViews"].forEach(id => $(id).textContent = "-");
+  $("ytUpdated").textContent = "";
+  setDot("ytDot", null);
+  setStatus("ytStatus", "");
+}
+
+function youtubeErrorText(j) {
+  const reason = j?.error?.errors?.[0]?.reason || "";
+  if (reason === "quotaExceeded") return "YouTube API kotası doldu. Yenileme aralığını artırın veya yarını bekleyin.";
+  if (reason === "keyInvalid" || /API key not valid/i.test(j?.error?.message || "")) return "API anahtarı geçersiz.";
+  if (reason === "accessNotConfigured") return "Bu anahtar için YouTube Data API v3 etkin değil.";
+  return "YouTube API hatası: " + (j?.error?.message || "bilinmeyen hata");
+}
+
+async function fetchYouTubeStats() {
+  const url = "https://www.googleapis.com/youtube/v3/videos?part=statistics,liveStreamingDetails,snippet"
+    + "&id=" + encodeURIComponent(config.videoId)
+    + "&key=" + encodeURIComponent(config.apiKey);
+  try {
+    const r = await fetch(url);
+    const j = await r.json();
+    if (!r.ok || j.error) { setStatus("ytStatus", youtubeErrorText(j)); setDot("ytDot", null); return; }
+    if (!j.items || j.items.length === 0) { setStatus("ytStatus", "Video bulunamadı. Video ID'yi kontrol edin."); setDot("ytDot", null); return; }
+
+    const item = j.items[0];
+    const live = item.liveStreamingDetails || {};
+    const stats = item.statistics || {};
+
+    $("ytMeta").textContent = item.snippet?.title || ("Video: " + config.videoId);
+    $("ytViewers").textContent = live.concurrentViewers != null ? fmt(live.concurrentViewers) : "-";
+    $("ytLikes").textContent = stats.likeCount != null ? fmt(stats.likeCount) : "gizli";
+    $("ytViews").textContent = fmt(stats.viewCount);
+
+    if (live.actualEndTime) {
+      setDot("ytDot", null);
+      setStatus("ytStatus", "Bu yayın sona ermiş.", "info");
+    } else if (live.actualStartTime) {
+      setDot("ytDot", "live");
+      setStatus("ytStatus", "");
+    } else if (item.liveStreamingDetails) {
+      setDot("ytDot", "waiting");
+      setStatus("ytStatus", "Yayın henüz başlamadı.", "info");
+    } else {
+      setDot("ytDot", null);
+      setStatus("ytStatus", "Bu video bir canlı yayın değil.", "info");
+    }
+    stamp("ytUpdated");
+  } catch (e) {
+    console.error("YouTube veri çekme hatası:", e);
+    setStatus("ytStatus", "YouTube'a bağlanılamadı (internet bağlantısını kontrol edin).");
+  }
+}
+
+// Kanal ID'den aktif canlı yayını bulur (search.list = 100 kota birimi)
+async function findLiveVideo() {
+  const apiKey = $("apiKey").value.trim();
+  const channelId = $("channelId").value.trim();
+  if (!apiKey || !channelId) { alert("Önce API anahtarını ve Kanal ID'yi girin."); return; }
+  const btn = $("findLiveBtn");
+  btn.disabled = true; btn.textContent = "Aranıyor...";
+  try {
+    const url = "https://www.googleapis.com/youtube/v3/search?part=id&type=video&eventType=live"
+      + "&channelId=" + encodeURIComponent(channelId)
+      + "&key=" + encodeURIComponent(apiKey);
+    const r = await fetch(url);
+    const j = await r.json();
+    if (!r.ok || j.error) { alert(youtubeErrorText(j)); return; }
+    const id = j.items?.[0]?.id?.videoId;
+    if (!id) { alert("Bu kanalda şu anda canlı yayın bulunamadı."); return; }
+    $("videoId").value = id;
+  } catch (e) {
+    alert("YouTube'a bağlanılamadı.");
+  } finally {
+    btn.disabled = false; btn.textContent = "Canlıyı Bul";
+  }
+}
+
+/* ---------- Kick (resmi olmayan herkese açık API) ---------- */
+
+function resetKickView() {
+  ["kickViewers", "kickFollowers", "kickState"].forEach(id => $(id).textContent = "-");
+  $("kickState").style.color = "";
+  $("kickUpdated").textContent = "";
+  setDot("kickDot", null);
+  setStatus("kickStatus", "");
+}
+
+async function fetchKickStats() {
+  try {
+    const r = await fetch("https://kick.com/api/v2/channels/" + encodeURIComponent(config.kickUsername), {
+      headers: { "Accept": "application/json" }
+    });
+    if (r.status === 404) { setStatus("kickStatus", "Kick kanalı bulunamadı. Kullanıcı adını kontrol edin."); return; }
+    if (!r.ok) { setStatus("kickStatus", "Kick API yanıt vermedi (HTTP " + r.status + "). Cloudflare engeli olabilir."); return; }
+    const j = await r.json();
+
+    const followers = j.followers_count ?? j.followersCount ?? 0;
+    $("kickFollowers").textContent = fmt(followers);
+    if (j.livestream?.session_title) $("kickMeta").textContent = j.livestream.session_title;
+
+    if (j.livestream && j.livestream.is_live !== false) {
+      $("kickViewers").textContent = fmt(j.livestream.viewer_count);
+      $("kickState").textContent = "CANLI";
+      $("kickState").style.color = "var(--good)";
+      setDot("kickDot", "live");
+    } else {
+      $("kickViewers").textContent = "0";
+      $("kickState").textContent = "KAPALI";
+      $("kickState").style.color = "var(--muted)";
+      $("kickMeta").textContent = "kick.com/" + config.kickUsername;
+      setDot("kickDot", null);
+    }
+    setStatus("kickStatus", "");
+    stamp("kickUpdated");
+  } catch (e) {
+    console.error("Kick API hatası:", e);
+    setStatus("kickStatus", "Kick verisi alınamadı (CORS / Cloudflare engeli olabilir). Sohbet yine de açılabilir.");
+  }
+}
+
+/* ---------- Döngüler ---------- */
+
+let ytTimer = null, kickTimer = null;
+
+function startStats() {
+  clearInterval(ytTimer);
+  clearInterval(kickTimer);
+  ytTimer = kickTimer = null;
+
+  if (config.showYouTube) {
+    if (!config.apiKey || !config.videoId) {
+      resetYouTubeView();
+      setStatus("ytStatus", "İstatistikler için Ayarlar'dan API anahtarı ve Video ID girin.", "info");
+    } else {
+      fetchYouTubeStats();
+      ytTimer = setInterval(fetchYouTubeStats, config.ytInterval * 1000);
+    }
+  }
+
+  if (config.showKick) {
+    if (!config.kickUsername) {
+      resetKickView();
+      setStatus("kickStatus", "İstatistikler için Ayarlar'dan Kick kullanıcı adını girin.", "info");
+    } else {
+      fetchKickStats();
+      kickTimer = setInterval(fetchKickStats, config.kickInterval * 1000);
+    }
+  }
+}
+
+/* ---------- Olaylar ---------- */
+
+$("settingsToggle").onclick = () => toggleSettings(true);
+$("closeBtn").onclick = () => { fillForm(); toggleSettings(false); };
+$("saveBtn").onclick = saveConfig;
+$("resetBtn").onclick = resetConfig;
+$("findLiveBtn").onclick = findLiveVideo;
+$("ytChatBtn").onclick = openYouTubeChat;
+$("kickChatBtn").onclick = openKickChat;
+$("settingsModal").addEventListener("click", (e) => { if (e.target.id === "settingsModal") toggleSettings(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") toggleSettings(false); });
+document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => copyField(b.dataset.copy));
+
+loadConfig();
+startStats();
+if (!config.apiKey && !config.kickUsername && !config.videoId) toggleSettings(true);
+</script>
+
+</body>
+</html>
